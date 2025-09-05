@@ -5,13 +5,14 @@ CLEAR_SKY_NOTIFY_EVERY_RUN=1        # show notifications every run
 CLEAR_SKY_MIN_CONSEC_GOOD_HOURS=4   # how many consecutive hours of good conditions required to consider a match.
 
 # discovery & filtering
-CLEAR_SKY_USE_ASTROPLAN=0
+CLEAR_SKY_USE_ASTROPLAN=1
 CLEAR_SKY_TARGETS_AUTOFETCH=0        # 1 = build a catalog automatically
 CLEAR_SKY_ALT_MIN_DEG=30             # min altitude to count as “up”
 CLEAR_SKY_MOON_SEP_MIN_DEG=30        # min Moon separation
-CLEAR_SKY_MAX_MAG=9.0                # optional brightness cut
+CLEAR_SKY_MAX_MAG=14                 # optional brightness cut
 CLEAR_SKY_LIMIT_TARGETS=8            # max targets listed per good night
 CLEAR_SKY_INCLUDE_PLANETS=1          # include bright planets
+CLEAR_SKY_CATALOGS=messier,ngc,ic
 
 # caching
 CLEAR_SKY_TARGETS_CACHE_DAYS=30      # refresh remote catalog monthly
