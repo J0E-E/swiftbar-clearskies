@@ -1,0 +1,12 @@
+2025-09-07 09:50:20,152 INFO: 'NoneType' object has no attribute 'get'
+2025-09-07 09:57:12,722 INFO: 'NoneType' object has no attribute 'get'
+2025-09-07 10:05:41,578 ERROR: ParseSettingsFile Error: Invalid settings file. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-07 10:07:32,472 ERROR: ParseSettingsFile Error: Invalid settings file. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-07 10:09:25,008 ERROR: ParseSettingsFile Error: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-07 13:06:56,943 ERROR: CLI Handler. Invalid Command: --reset-engine
+2025-09-07 15:24:08,649 ERROR: CLI Handler. Invalid Command: --clear-data
+2025-09-07 15:24:14,011 ERROR: CLI Handler. Invalid Command: --clear-data
+2025-09-07 16:40:58,677 ERROR: CLI Handler. Invalid Command: --clear-data
+2025-09-07 16:51:42,310 ERROR: CLI Handler. Invalid Command: --clear-data
+2025-09-07 16:54:33,136 ERROR: CLI Handler. Invalid Command: --open-settings
+2025-09-07 17:02:43,697 ERROR: CLI Handler. Invalid Command: --clear-data

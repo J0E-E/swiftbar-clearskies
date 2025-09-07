@@ -36,7 +36,6 @@ DEFAULTS = {
     # === Astro targets ===
     "CLEAR_SKY_USE_ASTROPLAN": "0",             # master flag
     "CLEAR_SKY_TARGETS_AUTOFETCH": "0",         # auto-build catalog (Phase 2)
-    "CLEAR_SKY_ALT_MIN_DEG": "30",              # min altitude
     "CLEAR_SKY_MOON_SEP_MIN_DEG": "30",         # min Moon separation
     "CLEAR_SKY_MAX_MAG": "9.0",                 # optional magnitude cut
     "CLEAR_SKY_LIMIT_TARGETS": "8",             # max targets per night/location
@@ -45,6 +44,7 @@ DEFAULTS = {
     "CLEAR_SKY_CATALOGS": "messier,ngc,ic",     # catalogs to include
     "CLEAR_SKY_MIN_ALT_DEG": "25",              # adjust to taste
     "CLEAR_SKY_PREFILTER_BY_ALT": "1",          # 1=on, 0=off
+    "CLEAR_SKY_TARGETS_MAX_NIGHTS": "7",
     # Require objects to be reachable during astronomical night sometime in the next 12 months
     "CLEAR_SKY_12MO_PREFILTER": "1",
     # How many night samples across the year (per site). 24–48 is a good range.
@@ -55,6 +55,10 @@ DEFAULTS = {
     "CLEAR_SKY_MANAGED_VENV": "1",
     # (Advanced) override venv location; default lives next to plugin cache/data
     "CLEAR_SKY_VENV_DIR": "",
+    # Targets auto-run during daily refresh (only when GOOD hours are updated)
+    "CLEAR_SKY_TARGETS_ON_REFRESH": "1",
+    # Step size for target scoring
+    "CLEAR_SKY_TARGETS_STEP_MIN": "30",
 }
 
 ENV_SNAPSHOT = dict(os.environ)
@@ -147,7 +151,447 @@ FLAG_TODAY = lambda: os.path.join(PLUGIN_DATA_PATH, f"notified_{datetime.date.to
 # ==============
 # Helper funcs
 # ==============
-import math
+def _local_today_date(utc_off_hours: float | None) -> datetime.date:
+    from datetime import datetime, timezone, timedelta
+    if utc_off_hours is None:
+        return datetime.now().date()
+    return (datetime.now(timezone.utc) + timedelta(hours=float(utc_off_hours))).date()
+
+
+def _labels_for_site_night(date_iso: str, utc_off_hours: float) -> tuple[str, str]:
+    """
+    Return ('Fri 5','Sat 6') style labels for the *site's* local dates
+    that this UTC night spans.
+    """
+    from datetime import datetime, timezone, timedelta
+    y, m, d = map(int, date_iso.split("-"))
+    base_utc = datetime(y, m, d, 0, 0, tzinfo=timezone.utc)
+    local0 = (base_utc + timedelta(hours=float(utc_off_hours))).date()
+    local1 = local0 + timedelta(days=1)
+    wd = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"]
+    return f"{wd[local0.weekday()]} {local0.day}", f"{wd[local1.weekday()]} {local1.day}"
+
+
+def _filter_times_to_good_labels(times, utc_off_hours: float | None, label_to_good: dict, date_iso: str):
+    """
+    times: astropy Time array (UTC)
+    utc_off_hours: local offset (float hours) parsed from the page
+    label_to_good: {'Sun 7': [0,1,2,...], 'Mon 8': [...], ...} *astro-dark good only*
+    date_iso: the UTC base date we’re evaluating
+    Returns filtered times (possibly same as input if no overlap).
+    """
+    if utc_off_hours is None or not label_to_good:
+        return times
+
+    from datetime import datetime, timezone, timedelta
+    t_dt = times.to_datetime(timezone=timezone.utc)
+
+    y, m, d = map(int, date_iso.split("-"))
+    base_utc = datetime(y, m, d, 0, 0, tzinfo=timezone.utc)
+    local0 = (base_utc + timedelta(hours=float(utc_off_hours))).date()
+    local1 = local0 + timedelta(days=1)
+
+    lbl0 = f"{local0.strftime('%a')} {local0.day}"
+    lbl1 = f"{local1.strftime('%a')} {local1.day}"
+
+    good0 = set(label_to_good.get(lbl0, []) or [])
+    good1 = set(label_to_good.get(lbl1, []) or [])
+
+    keep_idx = []
+    for i, t_utc in enumerate(t_dt):
+        t_loc = t_utc + timedelta(hours=float(utc_off_hours))
+        h = t_loc.hour
+        ld = t_loc.date()
+        if (ld == local0 and h in good0) or (ld == local1 and h in good1):
+            keep_idx.append(i)
+
+    return times[keep_idx] if keep_idx else None
+
+def _utc_offset_from_page(html: str) -> float | None:
+    """
+    Try to parse timezone like: 'Timezone: UTC-4', 'UTC+5.5', or 'UTC+5:30'.
+    Returns offset in hours (float) or None if not found.
+    """
+    m = re.search(r'UTC\s*([+-])\s*(\d+)(?:[:\.](\d+))?', html, flags=re.I)
+    if not m:
+        return None
+    sign = -1.0 if m.group(1) == '-' else 1.0
+    hh = float(m.group(2) or "0")
+    mm = m.group(3)
+    if mm is not None:
+        # either 'UTC+5:30' or 'UTC+5.30' → treat as minutes if <=59, else decimal
+        try:
+            mmin = float(mm)
+            if mmin <= 59:
+                return sign * (hh + mmin/60.0)
+            else:
+                # rare edge; fallback to decimal
+                return sign * (hh + float("0." + mm))
+        except Exception:
+            return sign * hh
+    return sign * hh
+
+
+def _parse_tz_offset_hours_from_html(html: str) -> float | None:
+    """
+    Parse 'Timezone: UTC-4' or 'Timezone: UTC+5.5' from the Clear Outside page.
+    Returns offset hours (float), or None if not found.
+    """
+    m = re.search(r'Timezone:\s*UTC\s*([+-]\d+(?:\.\d+)?)', html, flags=re.IGNORECASE)
+    if not m:
+        return None
+    try:
+        return float(m.group(1))
+    except Exception:
+        return None
+
+def _day_label_for_date(date_iso: str) -> str:
+    """
+    Build the Clear Outside day label like 'Fri 5' for a given YYYY-MM-DD.
+    Uses English 3-letter weekday abbreviations.
+    """
+    dt = datetime.datetime.fromisoformat(date_iso)
+    wd = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"][dt.weekday()]
+    return f"{wd} {dt.day}"
+
+def _good_hours_from_page_for_date(html: str, date_iso: str) -> tuple[set[int], set[int]]:
+    """
+    From a Clear Outside HTML page, return two sets of GOOD hours:
+      today_set for 'date_iso' and next_set for date_iso + 1 day.
+    Matching is done by the 'Fri 5' style label the page shows.
+    """
+    days = parse_days(html)  # you already have this
+    # Build quick map: label -> set_of_good_hours
+    label_to_hours = {}
+    for d in days:
+        hrs = set(h["h"] for h in d.get("hours", []) if h.get("class") == "good")
+        label_to_hours[d["label"]] = hrs
+
+    # Today label and next-day label
+    lbl_today = _day_label_for_date(date_iso)
+    lbl_next  = _day_label_for_date((datetime.date.fromisoformat(date_iso) + datetime.timedelta(days=1)).isoformat())
+
+    return label_to_hours.get(lbl_today, set()), label_to_hours.get(lbl_next, set())
+
+def _filter_times_to_good_hours(times, utc_to_local_offset_hours: float,
+                                good_hours_today: set[int], good_hours_next: set[int],
+                                date_iso: str):
+    from datetime import datetime, timezone, timedelta
+
+    if times is None:
+        return None
+
+    # Compute the two *local* calendar dates that tonight spans
+    y, m, d = map(int, date_iso.split("-"))
+    base_utc = datetime(y, m, d, 0, 0, tzinfo=timezone.utc)
+    local0 = (base_utc + timedelta(hours=float(utc_to_local_offset_hours))).date()
+    local1 = local0 + timedelta(days=1)
+
+    kept = []
+    for t in times:
+        dt_utc = t.to_datetime(timezone.utc)
+        dt_loc = dt_utc + timedelta(hours=float(utc_to_local_offset_hours))
+        hour = dt_loc.hour
+        if dt_loc.date() == local0:
+            if hour in good_hours_today: kept.append(t)
+        elif dt_loc.date() == local1:
+            if hour in good_hours_next: kept.append(t)
+
+    return type(times)(kept) if kept else None
+
+
+def _venv_home_from_python(py_path: str) -> str:
+    # ".../venv/bin/python" -> ".../venv"
+    return os.path.realpath(os.path.dirname(os.path.dirname(py_path)))
+
+def _need_reexec_into_managed(vpy: str) -> bool:
+    """
+    Return True if we should switch to the managed venv interpreter.
+    Uses sys.prefix/base_prefix (not VIRTUAL_ENV) to avoid loops.
+    """
+    if not vpy or not os.path.exists(vpy):
+        return False
+
+    tgt_home = _venv_home_from_python(vpy)
+
+    # If we're in a venv, sys.prefix points at the venv home; otherwise it
+    # equals base_prefix.
+    cur_home   = os.path.realpath(getattr(sys, "prefix", ""))
+    base_home  = os.path.realpath(getattr(sys, "base_prefix", cur_home))
+    in_venv_now = (cur_home != base_home) and os.path.isdir(cur_home)
+
+    # If we are already in *this* managed venv, no need to re-exec.
+    if in_venv_now and cur_home == tgt_home:
+        return False
+
+    # If current executable is already the same file as vpy and we’re in a venv,
+    # also consider it OK (extra safety).
+    try:
+        if in_venv_now and os.path.samefile(sys.executable, vpy):
+            return False
+    except Exception:
+        pass
+
+    # Otherwise, re-exec into managed venv.
+    return True
+
+
+def _same_python(a, b):
+    try:
+        import os
+        return os.path.samefile(a, b)
+    except Exception:
+        return a == b
+# ---------- Target picker helpers (lazy imports; no top-level heavy deps) ----------
+
+def _astropy_quick_tweaks():
+    """Avoid first-run network stalls from IERS auto-downloads."""
+    try:
+        from astropy.utils import iers
+        iers.conf.auto_download = False
+        iers.conf.use_iers_A = False
+        iers.conf.auto_max_age = None  # don't trigger refresh attempts
+    except Exception:
+        pass
+
+def _parse_latlon_arg(s: str) -> tuple[float, float]:
+    import re
+    m = re.match(r'\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*$', s or "")
+    if not m:
+        raise ValueError("lat,lon expected (e.g. 28.01,-82.75)")
+    return float(m.group(1)), float(m.group(2))
+
+def _astronight_times(lat: float, lon: float, date_iso: str, *, step_min: int = 30, verbose: bool = False):
+    """
+    Return (observer, times, dt_hours). 'times' is an astropy Time array sampling
+    the astronomical night that straddles 'date_iso' (UTC).
+    """
+    from datetime import datetime, timezone
+    import astropy.units as u
+    from astropy.time import Time
+    from astropy.coordinates import EarthLocation
+    from astroplan import Observer
+
+    if verbose: print("  [night] initializing astropy/astroplan…", flush=True)
+    loc = EarthLocation(lat=float(lat)*u.deg, lon=float(lon)*u.deg)
+    obs = Observer(location=loc)
+
+    y, m, d = map(int, date_iso.split("-"))
+    t_mid = Time(datetime(y, m, d, 0, 0, tzinfo=timezone.utc))
+
+    if verbose: print("  [night] solving for evening/morning astronomical twilight…", flush=True)
+    try:
+        t_even = obs.twilight_evening_astronomical(t_mid - 12*u.hour, which="next")
+        t_morn = obs.twilight_morning_astronomical(t_mid + 12*u.hour, which="previous")
+        if t_morn > t_even:
+            t_even = obs.twilight_evening_astronomical(t_mid - 36*u.hour, which="next")
+            t_morn = obs.twilight_morning_astronomical(t_mid + 36*u.hour, which="previous")
+    except Exception:
+        return None, None, None
+
+    if t_morn <= t_even:
+        # unwrap
+        t_morn = t_morn + 1*u.day
+
+    dt = (step_min * u.min)
+    n = int(((t_morn - t_even)/dt).to_value(u.dimensionless_unscaled)) + 1
+    times = t_even + (dt * list(range(max(1, n))))
+    if verbose:
+        print(f"  [night] window OK: {len(times)} samples at {step_min} min steps", flush=True)
+    return obs, times, float(step_min)/60.0
+
+def _safe_get_moon(times):
+    """Return SkyCoord of the Moon for each Time entry, or None on failure."""
+    try:
+        from astropy.coordinates import get_moon
+        return get_moon(times)  # SkyCoord array in GCRS
+    except Exception:
+        return None
+
+def _planet_alt_series(observer, times, planet_name: str):
+    """
+    Returns (alt_deg_array, moon_sep_deg_array_or_None), or (None,None) on failure.
+    """
+    try:
+        import numpy as np
+        import astropy.units as u
+        from astropy.coordinates import AltAz, get_body, get_moon
+    except Exception:
+        return None, None
+
+    try:
+        body = get_body(planet_name, times)  # SkyCoord in GCRS
+        altaz_frame = AltAz(obstime=times, location=observer.location)
+        altaz = body.transform_to(altaz_frame)
+        alt_deg = altaz.alt.deg
+
+        try:
+            m = get_moon(times)
+            sep = body.separation(m).deg
+        except Exception:
+            sep = None
+
+        return alt_deg, sep
+    except Exception:
+        return None, None
+
+def _score_series(alt_deg, mask_ok, sep_deg, min_alt_deg):
+    """
+    Compute simple metrics over the boolean pass mask.
+    Returns dict or None if nothing passes.
+    """
+    import numpy as np
+    idx = np.where(mask_ok)[0]
+    if idx.size == 0:
+        return None
+    max_alt = float(np.max(alt_deg[idx]))
+    steps_ok = int(idx.size)
+    min_moon_sep = float(np.min(sep_deg[idx])) if (sep_deg is not None) else 180.0
+    return {"max_alt_deg": max_alt, "steps_ok": steps_ok, "min_moon_sep_deg": min_moon_sep}
+
+
+def _pick_targets_for_night(observer, times, dt_hours, items, *,
+                            min_alt_deg: float, moon_sep_min_deg: float,
+                            limit: int, include_planets: bool,
+                            verbose: bool = True, progress_every: int | None = None,
+                            utc_off_hours: float | None = None):
+    """
+    Evaluate catalog targets + optional planets inside the provided 'times' samples.
+    Returns [{name,max_alt_deg,hours_above_min,best_utc,best_local,score}, …] sorted by score desc.
+
+    NOTE: 'best_local' is computed using 'utc_off_hours' (float hours) if provided,
+          so display lines can match the local GOOD-hour list.
+    """
+    if times is None or len(times) == 0 or not items:
+        return []
+
+    import time as _time
+    import numpy as np
+    import astropy.units as u
+    from datetime import timezone, timedelta
+    from astropy.coordinates import SkyCoord, AltAz
+    from astroplan import FixedTarget
+
+    results = []
+    n = len(items)
+    if progress_every is None:
+        progress_every = max(50, n // 20)  # ~5% updates, at least every 50
+
+    if verbose:
+        print(f"Evaluating {n} catalog objects "
+              f"(min_alt={min_alt_deg}°, moon_sep_min={moon_sep_min_deg}°, "
+              f"samples={len(times)}, step={dt_hours*60:.0f} min)…", flush=True)
+
+    # Moon coords once (optional)
+    moon_sc = _safe_get_moon(times)
+
+    t0 = _time.time()
+    for i, it in enumerate(items, start=1):
+        name = it.get("name") or it.get("id") or "?"
+        ra_h = it.get("ra_hour"); dec_d = it.get("dec_deg")
+        if ra_h is None or dec_d is None:
+            continue
+
+        try:
+            target = FixedTarget(coord=SkyCoord(ra=ra_h*15.0*u.deg, dec=dec_d*u.deg, frame="icrs"), name=name)
+            altaz = observer.altaz(times, target)
+            alt_deg = altaz.alt.deg
+        except Exception:
+            continue
+
+        # Moon separation series (or 180 if not available)
+        if moon_sc is not None:
+            try:
+                sep_deg = target.coord.separation(moon_sc).deg
+            except Exception:
+                sep_deg = np.full_like(alt_deg, 180.0)
+        else:
+            sep_deg = np.full_like(alt_deg, 180.0)
+
+        mask_alt = alt_deg >= float(min_alt_deg)
+        mask_ok = mask_alt
+        if moon_sep_min_deg is not None:
+            mask_ok = mask_ok & (sep_deg >= float(moon_sep_min_deg))
+
+        metrics = _score_series(alt_deg, mask_ok, sep_deg, min_alt_deg)
+        if metrics is not None:
+            idx_ok = np.where(mask_ok)[0]
+            idx_best = idx_ok[np.argmax(alt_deg[idx_ok])]
+            best_dt_utc = times[idx_best].to_datetime(timezone.utc)  # tz-aware UTC
+            best_utc = best_dt_utc.strftime("%H:%M")
+            best_local = None
+            if utc_off_hours is not None:
+                best_local = (best_dt_utc + timedelta(hours=float(utc_off_hours))).strftime("%H:%M")
+
+            hours_ok = metrics["steps_ok"] * dt_hours
+            a = metrics["max_alt_deg"]/90.0
+            d = min(1.0, hours_ok/6.0)
+            m = min(1.0, metrics["min_moon_sep_deg"]/180.0)
+            score = 0.5*a + 0.35*d + 0.15*m
+            results.append({
+                "name": name,
+                "max_alt_deg": round(metrics["max_alt_deg"], 1),
+                "best_utc": best_utc,
+                "best_local": best_local,     # <-- NEW: local display time
+                "hours_above_min": round(hours_ok, 2),
+                "score": round(score, 3),
+            })
+
+        if verbose and (i % progress_every == 0 or i == n):
+            _ascii_progress(i, n, t0, prefix="  ")
+
+    # Optional planets
+    if include_planets:
+        if verbose:
+            print("Evaluating bright planets…", flush=True)
+        for pname in ["jupiter", "saturn", "mars", "venus"]:
+            alt_deg, sep_deg = _planet_alt_series(observer, times, pname)
+            if alt_deg is None:
+                if verbose:
+                    print(f"  {pname.title()}: skipped (no ephemeris)", flush=True)
+                continue
+            mask_alt = alt_deg >= float(min_alt_deg)
+            mask_ok = mask_alt
+            if moon_sep_min_deg is not None and sep_deg is not None:
+                mask_ok = mask_ok & (sep_deg >= float(moon_sep_min_deg))
+
+            metrics = _score_series(alt_deg, mask_ok, sep_deg, min_alt_deg)
+            if metrics is None:
+                if verbose:
+                    print(f"  {pname.title()}: no passes", flush=True)
+                continue
+
+            idx_ok = np.where(mask_ok)[0]
+            idx_best = idx_ok[np.argmax(alt_deg[idx_ok])]
+            best_dt_utc = times[idx_best].to_datetime(timezone.utc)
+            best_utc = best_dt_utc.strftime("%H:%M")
+            best_local = None
+            if utc_off_hours is not None:
+                from datetime import timedelta
+                best_local = (best_dt_utc + timedelta(hours=float(utc_off_hours))).strftime("%H:%M")
+
+            hours_ok = metrics["steps_ok"] * dt_hours
+            a = metrics["max_alt_deg"]/90.0
+            d = min(1.0, hours_ok/6.0)
+            m = min(1.0, metrics["min_moon_sep_deg"]/180.0)
+            score = 0.5*a + 0.35*d + 0.15*m
+            results.append({
+                "name": pname.title(),
+                "max_alt_deg": round(metrics["max_alt_deg"], 1),
+                "best_utc": best_utc,
+                "best_local": best_local,     # <-- NEW
+                "hours_above_min": round(hours_ok, 2),
+                "score": round(score, 3),
+            })
+            if verbose:
+                print(f"  {pname.title()}: ok (max_alt={metrics['max_alt_deg']:.1f}°, "
+                      f"hrs>alt={hours_ok:.2f}, best={best_utc} UTC)", flush=True)
+
+    results.sort(key=lambda x: x["score"], reverse=True)
+    if verbose:
+        print(f"Done evaluating targets. Candidates that passed filters: {len(results)}", flush=True)
+    return results[: max(1, int(limit))]
+
 
 def _ha_max_hours(lat_deg: float, dec_deg: float, alt_min_deg: float) -> float:
     """
@@ -422,8 +866,10 @@ def _spawn_installer():
     )
 
 def _reexec_in(py, args):
-    # Re-exec current plugin in a different interpreter (venv) with same args
-    os.execv(py, [py, os.path.realpath(__file__)] + args)
+    env = os.environ.copy()
+    env["PYTHONUNBUFFERED"] = "1"
+    os.execve(py, [py, os.path.realpath(__file__)] + args, env)
+
 
 
 def _parse_catalogs(s: str) -> set[str]:
@@ -465,17 +911,12 @@ def clear_all_data(kill_worker=True, clear_flags=True):
             pass
 
 def venv_dir() -> str:
-    return os.path.join(plugin_dir(), ".venv")
+    # Always use the managed venv location (VENV_DIR)
+    return VENV_DIR
 
 def venv_python() -> str | None:
-    candidates = [
-        os.path.join(venv_dir(), "bin", "python3"),
-        os.path.join(venv_dir(), "bin", "python"),
-    ]
-    for p in candidates:
-        if os.path.exists(p):
-            return p
-    return None
+    # Delegate to the managed-venv helper
+    return _venv_python()
 
 def astro_engine_detected() -> bool:
     """Heuristic: do we have a venv with a Python interpreter?"""
@@ -527,11 +968,6 @@ def astro_engine_check(python_path: str | None = None) -> tuple[bool, str]:
     ok = (proc.returncode == 0)
     msg = (proc.stdout or "") + (proc.stderr or "")
     return ok, msg
-
-def debug(msg):
-    # Read from CONFIG after it is loaded
-    if env_bool("CLEAR_SKY_VERBOSE_DEBUG", CONFIG.get("CLEAR_SKY_VERBOSE_DEBUG", "0")):
-        print(f"🔧 {msg}")
 
 def apple_script_escape(s: str) -> str:
     return s.replace("\\", "\\\\").replace('"', '\\"')
@@ -1502,40 +1938,164 @@ def write_default_settings(path: str):
 
 def _ensure_engine_and_maybe_reexec() -> bool:
     """
-    Ensures the astronomy engine is available for the current CLI action.
-    - If managed venv is enabled and ready: re-exec inside it (does not return).
-    - If not installed: start installer in background and print a friendly message; return True (caller should return).
-    - If managed venv disabled but current Python lacks packages: print guidance; return True.
-    - Otherwise: return False to let caller continue.
+    Ensure astro deps for current CLI action.
+    Returns True if we re-exec'd or kicked an installer (caller should exit).
     """
     managed = env_bool("CLEAR_SKY_MANAGED_VENV", CONFIG.get("CLEAR_SKY_MANAGED_VENV", "1"))
     vpy = _venv_python()
     have_here = _astro_imports_ok(sys.executable)
 
     if managed:
-        if vpy and _astro_imports_ok(vpy):
-            # Re-exec this exact action inside the venv so imports definitely work
-            _reexec_in(vpy, sys.argv[1:])
-            return True  # (not reached)
-        if not have_here:
-            # Kick off installer and show a human message
+        # If venv exists but missing deps, install first.
+        if vpy and not _astro_imports_ok(vpy):
             _spawn_installer()
             print("Astronomy engine is installing in the background…")
             print(f"Open Install Log | bash=/usr/bin/open param1={INSTALL_LOG_PATH} terminal=false")
             return True
-        return False  # have_here == True → OK to continue in current interpreter
 
-    # Managed venv disabled → require packages in current interpreter
+        # If venv exists and we’re not actually inside *that* venv, hop in.
+        if vpy and _need_reexec_into_managed(vpy):
+            print(f"[env] re-executing inside managed venv: {vpy}", flush=True)
+            _reexec_in(vpy, sys.argv[1:])  # does not return
+            return True
+
+        # If venv doesn't exist at all -> start installer.
+        if not vpy:
+            _spawn_installer()
+            print("Astronomy engine is installing in the background…")
+            print(f"Open Install Log | bash=/usr/bin/open param1={INSTALL_LOG_PATH} terminal=false")
+            return True
+
+        # Already inside the managed venv and deps OK.
+        return False
+
+    # Managed venv disabled -> require deps in current python.
     if not have_here:
-        print("Missing astronomy packages (numpy, astropy, astroplan, astroquery).")
-        print("Enable CLEAR_SKY_MANAGED_VENV=1 or install manually:")
-        print(f"{sys.executable} -m pip install numpy astropy astroplan astroquery")
+        print("Missing packages (numpy, astropy, astroplan, astroquery).")
+        print(f"Either enable CLEAR_SKY_MANAGED_VENV=1 or run:\n  {sys.executable} -m pip install numpy astropy astroplan astroquery")
         return True
 
     return False
 
-
 def handle_cli_actions():
+    # Usage: --targets-dryrun "lat,lon" YYYY-MM-DD [--step-min=30] [--limit=8] [--quiet]
+    if len(sys.argv) >= 2 and sys.argv[1] == "--targets-dryrun":
+        managed = env_bool("CLEAR_SKY_MANAGED_VENV", CONFIG.get("CLEAR_SKY_MANAGED_VENV", "1"))
+        vpy = _venv_python()
+        print(f"[env] managed_venv={managed}  sys.executable={sys.executable}", flush=True)
+        print(f"[env] venv_python={vpy or '(none)'}", flush=True)
+
+        # This will re-exec into the venv when needed (or kick off install)
+        if _ensure_engine_and_maybe_reexec():
+            sys.exit(0)
+        try:
+            if len(sys.argv) < 4:
+                print("Usage: --targets-dryrun \"lat,lon\" YYYY-MM-DD [--step-min=30] [--limit=8] [--quiet]")
+                sys.exit(0)
+
+            lat, lon = _parse_latlon_arg(sys.argv[2])
+            date_iso = sys.argv[3]
+            # flags
+            step_min = 30
+            limit = int(CONFIG.get("CLEAR_SKY_LIMIT_TARGETS", "8") or "8")
+            verbose = True
+            for arg in sys.argv[4:]:
+                m = re.match(r"--step-min=(\d+)", arg)
+                if m: step_min = int(m.group(1)); continue
+                m = re.match(r"--limit=(\d+)", arg)
+                if m: limit = int(m.group(1)); continue
+                if arg == "--quiet": verbose = False
+
+            print("== Dry run: nightly target picker ==", flush=True)
+            print(f"Site: {lat:.4f},{lon:.4f}   Date (UTC): {date_iso}", flush=True)
+            print(f"Step: {step_min} min   Limit: {limit}", flush=True)
+
+            # filters from config
+            try:
+                min_alt = float(CONFIG.get("CLEAR_SKY_MIN_ALT_DEG", "25"))
+            except Exception:
+                min_alt = 25.0
+            try:
+                moon_sep_min = float(CONFIG.get("CLEAR_SKY_MOON_SEP_MIN_DEG", "30"))
+            except Exception:
+                moon_sep_min = 30.0
+            include_planets = env_bool("CLEAR_SKY_INCLUDE_PLANETS", CONFIG.get("CLEAR_SKY_INCLUDE_PLANETS", "1"))
+            print(
+                f"Filters: min_alt={min_alt}°, moon_sep_min={moon_sep_min}°, planets={'on' if include_planets else 'off'}",
+                flush=True)
+
+            # load catalog
+            print("Loading targets catalog…", flush=True)
+            cat = catalog_load() or {}
+            items = cat.get("items", [])
+            if not items:
+                print("No targets catalog found. Run --refresh-catalog first.")
+                sys.exit(0)
+            print(f"Catalog entries: {len(items)}", flush=True)
+
+            # quick declination prefilter
+            dec_min, dec_max = _dec_window_for_site(lat, min_alt)
+            items = [it for it in items if it.get("dec_deg") is None or (dec_min <= float(it["dec_deg"]) <= dec_max)]
+            print(f"Declination window [{dec_min:.1f}°, {dec_max:.1f}°] → {len(items)} candidates", flush=True)
+
+            print("Building astronomical night samples…", flush=True)
+            observer, times, dt_hours = _astronight_times(lat, lon, date_iso, step_min=step_min, verbose=True)
+            if times is None:
+                print("No astronomical night at this site/date.")
+                sys.exit(0)
+
+            # NEW: restrict samples to GOOD hours from Clear Outside
+            print("Fetching Clear Outside page to get GOOD hours…", flush=True)
+            html = fetch_html_for(f"{lat:.4f}", f"{lon:.4f}")  # uses your existing helper
+            tz_off = _parse_tz_offset_hours_from_html(html)
+            if tz_off is None:
+                print("  Could not determine timezone offset from page; keeping full night.", flush=True)
+                good_times = times
+            else:
+                gh_today, gh_next = _good_hours_from_page_for_date(html, date_iso)
+                # If there are zero GOOD hours for both days, there is nothing to evaluate
+                if not gh_today and not gh_next:
+                    print("  No GOOD hours on this date (per page). Nothing to evaluate.", flush=True)
+                    sys.exit(0)
+
+                print(f"  GOOD hours (local) for {date_iso}: {sorted(gh_today) or 'none'}", flush=True)
+                print(f"  GOOD hours (local) for {date_iso} + 1: {sorted(gh_next) or 'none'}", flush=True)
+
+                times_all = times
+                times = _filter_times_to_good_hours(times_all, tz_off, gh_today, gh_next, date_iso)
+                if times is None or len(times) == 0:
+                    print("  No samples fall inside GOOD hours for this night.", flush=True)
+                    sys.exit(0)
+
+                kept = len(times)
+                total = len(times_all)
+                approx_hours = max(0.0, (kept - 1) * dt_hours)
+                print(f"  Using GOOD-hour samples: kept {kept}/{total} (~{approx_hours:.2f} h)", flush=True)
+
+            # evaluate with verbose progress
+            picks = _pick_targets_for_night(
+                observer, times_kept, dt_hours, items,
+                min_alt_deg=min_alt,
+                moon_sep_min_deg=moon_sep_min,
+                limit=limit,
+                include_planets=include_planets,
+                verbose=True  # prints a progress bar you added
+            )
+
+            if not picks:
+                print("No targets passed filters in the sampled night.")
+                sys.exit(0)
+
+            print("\nTop targets:")
+            print("  Score  MaxAlt  Hrs>=Alt  Best(UTC)  Name")
+            for t in picks:
+                print(
+                    f"  {t['score']:>5.3f}   {t['max_alt_deg']:>5.1f}    {t['hours_above_min']:>6.2f}    {t['best_utc']:>5}     {t['name']}",
+                    flush=True)
+        except Exception as e:
+            print(f"ERROR: {e}", flush=True)
+        sys.exit(0)
+
     # Install/Repair astronomy engine (managed venv)
     if len(sys.argv) >= 2 and sys.argv[1] == "--install-deps":
         os.makedirs(os.path.dirname(INSTALL_LOG_PATH) or ".", exist_ok=True)
@@ -1652,7 +2212,7 @@ def handle_cli_actions():
         if not astro_engine_detected():
             print("Astronomy engine not installed. Use --install-deps first.")
             return True
-        py = venv_python()
+        py = _venv_python()
 
         code = (
             "import os, sys, re\n"
@@ -1824,8 +2384,9 @@ def handle_cli_actions():
         print(f"[1/5] Using system Python: {py_sys}")
         # 1) Create venv if missing
         if not astro_engine_detected():
-            print(f"[2/5] Creating venv at: {venv_dir()}")
-            subprocess.run([py_sys, "-m", "venv", venv_dir()], check=False)
+            print(f"[2/5] Creating venv at: {VENV_DIR}")
+            subprocess.run([py_sys, "-m", "venv", VENV_DIR], check=False)
+            py_venv = _venv_python()
         else:
             print(f"[2/5] venv already exists: {venv_dir()}")
 
@@ -1857,7 +2418,7 @@ def handle_cli_actions():
         if not astro_engine_detected():
             print("Astronomy engine not installed. Use --install-deps first.")
             return True
-        py = venv_python()
+        py = _venv_python()
         plugin_path = os.path.realpath(__file__)
 
         # Tell the user what’s happening, immediately
@@ -2092,75 +2653,119 @@ def get_last_update():
 
 def spawn_worker():
     plugin_path = os.path.realpath(__file__)
-    py = venv_python() or sys.executable  # prefer venv for future astro work
+    py = _venv_python() or sys.executable  # prefer venv for future astro work
     subprocess.Popen(
         [py, plugin_path, "--run-cycle"],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True
     )
 
 def run_cycle_and_cache():
-    """Heavy task: fetch all coords with 5s delay and write progress+results."""
-    # Resolve coordinates (file + env + fallback)
+    """
+    Heavy task: fetch all coords with 5s delay and write progress+results.
+    For EACH site:
+      - Parse Clear Outside days
+      - Build GOOD-hour lists per day (astro-dark only, honoring min consecutive)
+      - For EACH "good" day, compute targets strictly inside those GOOD hours
+    """
+    # -------------------------
+    # Resolve coordinates
+    # -------------------------
     file_pairs = CONFIG.get("_file_coords", [])
-    env_pairs = parse_coords_env(CONFIG.get("CLEAR_SKY_COORDS",""))
+    env_pairs = parse_coords_env(CONFIG.get("CLEAR_SKY_COORDS", ""))
     coord_list = dedupe_pairs(file_pairs + env_pairs)
     if not coord_list:
         coord_list = [(CONFIG.get("CLEAR_SKY_LAT"), CONFIG.get("CLEAR_SKY_LON"))]
 
-    # ---- Phase 2: optional auto-refresh of catalog ----
-    USE_ASTRO = env_bool("CLEAR_SKY_USE_ASTROPLAN", CONFIG.get("CLEAR_SKY_USE_ASTROPLAN","0"))
-    AUTO_CATALOG = env_bool("CLEAR_SKY_TARGETS_AUTOFETCH", CONFIG.get("CLEAR_SKY_TARGETS_AUTOFETCH","0"))
+    # -------------------------
+    # Optional: auto-refresh a minimal catalog (Messier) if stale
+    # -------------------------
+    USE_ASTRO       = env_bool("CLEAR_SKY_USE_ASTROPLAN",   CONFIG.get("CLEAR_SKY_USE_ASTROPLAN",   "0"))
+    AUTO_CATALOG    = env_bool("CLEAR_SKY_TARGETS_AUTOFETCH", CONFIG.get("CLEAR_SKY_TARGETS_AUTOFETCH","0"))
     try:
-        CACHE_DAYS = int(CONFIG.get("CLEAR_SKY_TARGETS_CACHE_DAYS","30"))
+        CACHE_DAYS = int(CONFIG.get("CLEAR_SKY_TARGETS_CACHE_DAYS", "30"))
     except Exception:
         CACHE_DAYS = 30
 
     if USE_ASTRO and AUTO_CATALOG and astro_engine_detected():
         try:
             if catalog_is_stale(CACHE_DAYS):
-                # run inside this process; we’re in the venv because spawn_worker prefers venv python
+                # Run inline (worker already prefers venv python)
                 try:
-                    max_mag_val = float(CONFIG.get("CLEAR_SKY_MAX_MAG","").strip())
+                    max_mag_val = float(CONFIG.get("CLEAR_SKY_MAX_MAG", "").strip())
                 except Exception:
                     max_mag_val = None
-                write_json(PROGRESS_PATH, {"state":"running","current":0,"total":1,"note":"Refreshing targets catalog..."})
+                write_json(PROGRESS_PATH, {"state": "running", "current": 0, "total": 1, "note": "Refreshing targets catalog..."})
                 payload = _fetch_messier_catalog_via_astroquery(max_mag_val)
                 catalog_save(payload)
         except Exception as e:
-            # Non-fatal; we just skip catalog refresh
+            # Non-fatal
             debug(f"Catalog refresh skipped: {e}")
 
-    # inputs
+    # -------------------------
+    # Inputs / knobs
+    # -------------------------
     try:
         MIN_CONSEC = int(CONFIG.get("CLEAR_SKY_MIN_CONSEC_GOOD_HOURS", "1"))
         MIN_CONSEC = 1 if MIN_CONSEC < 1 else (24 if MIN_CONSEC > 24 else MIN_CONSEC)
     except Exception:
         MIN_CONSEC = 1
-    SHOW_NOTIFICATIONS = env_bool("CLEAR_SKY_SHOW_NOTIFICATIONS", CONFIG.get("CLEAR_SKY_SHOW_NOTIFICATIONS","1"))
-    NOTIFY_EVERY_RUN   = env_bool("CLEAR_SKY_NOTIFY_EVERY_RUN",   CONFIG.get("CLEAR_SKY_NOTIFY_EVERY_RUN","1"))
+
+    SHOW_NOTIFICATIONS = env_bool("CLEAR_SKY_SHOW_NOTIFICATIONS", CONFIG.get("CLEAR_SKY_SHOW_NOTIFICATIONS", "1"))
+    NOTIFY_EVERY_RUN   = env_bool("CLEAR_SKY_NOTIFY_EVERY_RUN",   CONFIG.get("CLEAR_SKY_NOTIFY_EVERY_RUN",   "1"))
+
+    # Target-eval knobs
+    try:    STEP_MIN = int(CONFIG.get("CLEAR_SKY_TARGETS_STEP_MIN", "30") or "30")
+    except: STEP_MIN = 30
+    try:    MIN_ALT  = float(CONFIG.get("CLEAR_SKY_MIN_ALT_DEG", "25"))
+    except: MIN_ALT  = 25.0
+    try:    MOON_SEP = float(CONFIG.get("CLEAR_SKY_MOON_SEP_MIN_DEG", "30"))
+    except: MOON_SEP = 30.0
+    try:    LIMIT    = int(CONFIG.get("CLEAR_SKY_LIMIT_TARGETS", "8") or "8")
+    except: LIMIT    = 8
+    INCLUDE_PLANETS = env_bool("CLEAR_SKY_INCLUDE_PLANETS", CONFIG.get("CLEAR_SKY_INCLUDE_PLANETS", "1"))
+    try:    MAX_NIGHTS = int(CONFIG.get("CLEAR_SKY_TARGETS_MAX_NIGHTS", "5") or "5")
+    except: MAX_NIGHTS = 5
 
     total = len(coord_list)
     results = []
     lock_write(os.getpid())
 
+    # Small helper: site-local "today" given parsed UTC offset
+    def _local_today_date(utc_off_hours: float | None) -> datetime.date:
+        from datetime import datetime as _dt, timezone as _tz, timedelta as _td
+        if utc_off_hours is None:
+            return _dt.now().date()
+        return (_dt.now(_tz.utc) + _td(hours=float(utc_off_hours))).date()
+
     for idx, (lat, lon, label) in enumerate(coord_list, start=1):
         # Progress before fetch
         write_json(PROGRESS_PATH, {
-            "state":"running", "current": idx-1, "total": total,
+            "state": "running", "current": idx - 1, "total": total,
             "note": f"Fetching {lat},{lon}"
         })
-        try:
-            html = fetch_html_for(lat, lon)
-            parsed = parse_location_name(html) or f"{lat},{lon}"
-            name = (label or parsed)
-            tz_match = re.search(r'Timezone:\s*UTC[-+]\d+\.?\d*', html)
-            tz = tz_match.group(0) if tz_match else None
-            days = parse_days(html)
-            analyzed = analyze(days)
 
+        try:
+            # -------------------------
+            # Fetch & parse Clear Outside page
+            # -------------------------
+            html   = fetch_html_for(lat, lon)
+            parsed = parse_location_name(html) or f"{lat},{lon}"
+            name   = (label or parsed)
+
+            # Parse timezone offset (float hours). Accepts 'UTC+5:30', 'UTC-4', etc.
+            utc_off = _utc_offset_from_page(html)
+
+            days      = parse_days(html)
+            analyzed  = analyze(days)  # list of tuples: (day_dict, good_hours_in_astro_order)
+
+            # Build map: label -> GOOD hours (astro window ordering)
+            label_to_good = {d["label"]: good for (d, good) in analyzed}
+
+            # Days that pass the "min consecutive good hours" rule
             days_with_good = []
             for (d, good_sorted) in analyzed:
-                if not good_sorted: continue
+                if not good_sorted:
+                    continue
                 if meets_min_consecutive(good_sorted, d["astro_start"], d["astro_end"], MIN_CONSEC):
                     days_with_good.append({
                         "label": d["label"],
@@ -2168,36 +2773,159 @@ def run_cycle_and_cache():
                         "astro_end": d["astro_end"],
                         "good": good_sorted
                     })
+
+            # Tonight's quick-good list (for menu summary; unchanged)
             tonight_good = next((good for (d, good) in analyzed if d["id"] == "day_0"), [])
 
+            # -------------------------
+            # Targets-by-day: ONLY for the GOOD hours Clear Outside shows
+            # -------------------------
+            targets_by_day = []
+            if USE_ASTRO and days_with_good:
+                # Load catalog once (per site) + declination prefilter
+                cat = catalog_load() or {}
+                items_all = cat.get("items", []) or []
+
+                # quick dec-window prefilter
+                dec_min, dec_max = _dec_window_for_site(float(lat), MIN_ALT)
+                items = [it for it in items_all
+                         if it.get("dec_deg") is None or (dec_min <= float(it["dec_deg"]) <= dec_max)]
+
+                # Map page labels to indices (day_0, day_1, …)
+                label_order = []
+                for i, (d, _) in enumerate(analyzed):
+                    label_order.append((d["label"], i))
+                label_to_index = dict(label_order)
+
+                # Sort good days in page order (chronological)
+                good_days_sorted = sorted(
+                    ((d["label"], label_to_index.get(d["label"], 9999)) for d in days_with_good),
+                    key=lambda x: x[1]
+                )
+
+                local_today = _local_today_date(utc_off)
+                solved = 0
+
+                for lbl, idx_in_page in good_days_sorted:
+                    if idx_in_page is None or idx_in_page == 9999:
+                        continue
+                    if solved >= max(1, int(MAX_NIGHTS)):
+                        break
+
+                    # Local date for this label (site-local)
+                    target_local_date = local_today + datetime.timedelta(days=int(idx_in_page))
+
+                    # GOOD hour sets for the label and the next label (night can cross midnight)
+                    gh0 = set(label_to_good.get(lbl, []) or [])
+                    lbl_next = label_order[idx_in_page + 1][0] if (idx_in_page + 1) < len(label_order) else None
+                    gh1 = set(label_to_good.get(lbl_next, []) or [])
+
+                    # Build the UTC date token for astronomical night solver around this local night
+                    # _astronight_times expects a UTC-based date: use local-midnight shifted by -offset
+                    if utc_off is not None:
+                        from datetime import datetime as _dt, timezone as _tz, timedelta as _td
+                        utc_base_midnight = _dt(target_local_date.year, target_local_date.month, target_local_date.day,
+                                                0, 0, tzinfo=_tz.utc) - _td(hours=float(utc_off))
+                        date_iso_for_times = utc_base_midnight.date().isoformat()
+                    else:
+                        # Fallback: use system "today" UTC date (filtering will still ensure hours match)
+                        date_iso_for_times = datetime.date.today().isoformat()
+
+                    # Compute the astronomical night samples for that date
+                    print(f"  [targets] {name}: preparing samples for {lbl}…", flush=True)
+                    observer, times, dt_hours = _astronight_times(float(lat), float(lon),
+                                                                  date_iso_for_times, step_min=STEP_MIN, verbose=False)
+                    if times is None or len(times) == 0:
+                        print(f"  [targets] {name}: no astronomical night for {lbl}; skipping.", flush=True)
+                        continue
+
+                    # Keep only samples inside GOOD hours for this label/night.
+                    # IMPORTANT: the filter's 'date_iso' is the **local date** anchor for choosing gh0 vs gh1.
+                    if utc_off is not None:
+                        times_kept = _filter_times_to_good_hours(times, utc_off, gh0, gh1, target_local_date.isoformat())
+                    else:
+                        times_kept = times
+
+                    if not times_kept or len(times_kept) == 0:
+                        print(f"  [targets] {name}: GOOD overlap empty for {lbl}; skipping.", flush=True)
+                        continue
+
+                    print(f"  [targets] {name}: {lbl} GOOD overlap kept {len(times_kept)}/{len(times)} samples.", flush=True)
+
+                    # Evaluate targets strictly within the kept samples
+                    picks = _pick_targets_for_night(
+                        observer, times_kept, dt_hours, items,
+                        min_alt_deg=MIN_ALT,
+                        moon_sep_min_deg=MOON_SEP,
+                        limit=LIMIT,
+                        include_planets=INCLUDE_PLANETS,
+                        verbose=True
+                    )
+
+                    # Compact summary for renderer
+                    night_entry = {
+                        "label": lbl,
+                        "date_utc": date_iso_for_times,
+                        "step_min": STEP_MIN,
+                        "samples": int(len(times_kept)),
+                        "filters": {
+                            "min_alt_deg": MIN_ALT,
+                            "moon_sep_min_deg": MOON_SEP,
+                            "include_planets": INCLUDE_PLANETS,
+                        },
+                        "top": [{
+                            "name":             t["name"],
+                            "score":            round(float(t["score"]), 3),
+                            "max_alt_deg":      round(float(t["max_alt_deg"]), 1),
+                            "hours_above_min":  round(float(t["hours_above_min"]), 2),
+                            "best_utc":         t.get("best_utc"),
+                        } for t in (picks or [])]
+                    }
+                    targets_by_day.append(night_entry)
+                    solved += 1
+
+            # -------------------------
+            # Append site results
+            # -------------------------
             results.append({
-                "lat": lat, "lon": lon, "name": name, "tz": tz,
-                "days_with_good": days_with_good, "tonight_good": tonight_good, "err": None
+                "lat": lat, "lon": lon, "name": name, "tz": None,
+                "days_with_good": days_with_good, "tonight_good": tonight_good, "err": None,
+                "utc_offset": utc_off,
+                "good_map": label_to_good,
+                "targets": None,                 # legacy single-night slot (unused by new renderer)
+                "targets_by_day": targets_by_day # NEW: per-good-day target lists
             })
+
         except Exception as e:
             results.append({
                 "lat": lat, "lon": lon, "name": f"{lat},{lon}", "tz": None,
                 "days_with_good": [], "tonight_good": [], "err": str(e)
             })
 
-        # Update progress after this fetch
+        # Progress after this fetch
         write_json(PROGRESS_PATH, {
-            "state":"running", "current": idx, "total": total,
+            "state": "running", "current": idx, "total": total,
             "note": f"Fetched {lat},{lon}"
         })
-        # Wait at least 5 seconds between HTML fetches
+
+        # Be gentle to Clear Outside
         if idx < total:
             time.sleep(5)
 
+    # -------------------------
     # Cache results
+    # -------------------------
     payload = {"date": datetime.date.today().isoformat(), "results": results}
     write_json(RESULTS_PATH, payload)
 
-    # Weekly summary notification (optional)
+    # -------------------------
+    # Optional notifications
+    # -------------------------
     if SHOW_NOTIFICATIONS:
         lines = []
         for r in results:
-            if not r["days_with_good"]: continue
+            if not r["days_with_good"]:
+                continue
             lines.append(f"{r['name']}:")
             for d in r["days_with_good"]:
                 hours = "none" if not d["good"] else ", ".join(f"{h:02d}" for h in d["good"])
@@ -2211,13 +2939,28 @@ def run_cycle_and_cache():
             else:
                 notify_once_today(title, msg)
 
+    # -------------------------
     # Mark done
-    write_json(PROGRESS_PATH, {"state":"done"})
+    # -------------------------
+    write_json(PROGRESS_PATH, {"state": "done"})
     lock_clear()
+
 
 # =========
 # UI helpers
 # =========
+def _ascii_progress(i, n, start_ts, *, width=30, prefix=""):
+    """Print a simple ASCII progress bar with ETA."""
+    import time
+    i = max(0, min(i, n))
+    frac = (i / n) if n else 1.0
+    fill = int(width * frac)
+    bar = "#" * fill + "-" * (width - fill)
+    elapsed = time.time() - start_ts
+    rate = (i / elapsed) if elapsed > 0 else 0.0
+    eta = ((n - i) / rate) if rate > 0 else 0.0
+    print(f"{prefix}[{bar}] {i}/{n}  elapsed {elapsed:.1f}s  eta {eta:.1f}s", flush=True)
+
 
 def render_admin_section(plugin_path: str, *, show_settings_buttons: bool = True, show_refresh_cancel: bool = False):
     """
@@ -2294,7 +3037,6 @@ def render_from_results(data):
         print("☁️ NO GOOD SKIES | color=red")
     print("---")
 
-    # Per-location sections
     for idx, r in enumerate(results):
         print(r['name'])
         if r.get("err"):
@@ -2304,24 +3046,35 @@ def render_from_results(data):
             for d in r["days_with_good"]:
                 astro = f"{d['astro_start']} - {d['astro_end']}" if d['astro_start'] else "n/a"
                 hours = "none" if not d["good"] else ", ".join(f"{h:02d}" for h in d["good"])
-                # Group day line + hours; day labels are already short (e.g., "Sun 7")
                 print(f"--{d['label']} → {hours} | color=green")
+
+                # Targets (prefer per-day mapping if you add one later; otherwise use 'top')
+                tgt = r.get("targets") or {}
+                picks = None
+                if "by_label" in tgt:
+                    night = tgt["by_label"].get(d["label"])
+                    if night and night.get("top"):
+                        picks = night["top"]
+                if not picks:
+                    picks = tgt.get("top")
+
+                if picks:
+                    print(f"--Targets for {d['label']}:")
+                    for t in picks[:8]:
+                        hhmm = (t.get("best_local") or t.get("best_utc") or "—")
+                        print(f"--  {hhmm}  alt≤{t['max_alt_deg']:.1f}°  {t['hours_above_min']:.2f}h  {t['name']}")
         else:
             print("No days with good conditions found.")
 
         if idx < len(results) - 1:
             print("———")
 
-    # Footer: when was this computed
     print("---")
     print(f"DATA UPDATED ON: {get_last_update()}")
 
-    # Admin tools
     print("---")
     plugin_path = os.path.realpath(__file__)
     render_admin_section(plugin_path, show_settings_buttons=True, show_refresh_cancel=False)
-
-
 
 def render_progress():
     p = read_json(PROGRESS_PATH, {}) or {}
@@ -2345,8 +3098,6 @@ def render_progress():
     print("———")
     plugin_path = os.path.realpath(__file__)
     render_admin_section(plugin_path, show_settings_buttons=True, show_refresh_cancel=True)
-
-
 
 def render_from_results_inline(data):
     # Minimal inline renderer for progress screen
