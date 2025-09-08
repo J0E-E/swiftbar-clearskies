@@ -1,5 +1,4 @@
 import os
-import time
 from plistlib import InvalidFileException
 
 from ClearSkyAlerter.constants import SETTINGS_FILE, CLEAR_SKY_SETTINGS, CLEAR_SKY_COORDINATES, STATE_FILE, CS_SETTINGS_MODIFIED

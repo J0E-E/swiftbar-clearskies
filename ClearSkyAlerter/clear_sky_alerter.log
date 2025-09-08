@@ -10,3 +10,94 @@
 2025-09-07 16:51:42,310 ERROR: CLI Handler. Invalid Command: --clear-data
 2025-09-07 16:54:33,136 ERROR: CLI Handler. Invalid Command: --open-settings
 2025-09-07 17:02:43,697 ERROR: CLI Handler. Invalid Command: --clear-data
+2025-09-08 09:58:32,932 ERROR: ParseSettingsFile: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 09:58:34,919 ERROR: ParseSettingsFile: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 09:58:37,418 ERROR: ParseSettingsFile: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 09:58:43,609 ERROR: ParseSettingsFile: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 09:58:44,938 ERROR: ParseSettingsFile: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 09:58:45,457 ERROR: ParseSettingsFile: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 09:58:46,925 ERROR: ParseSettingsFile: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 09:58:48,949 ERROR: ParseSettingsFile: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 09:58:50,921 ERROR: ParseSettingsFile: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 09:58:52,958 ERROR: ParseSettingsFile: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 09:58:54,949 ERROR: ParseSettingsFile: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 09:58:56,922 ERROR: ParseSettingsFile: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 09:58:58,943 ERROR: ParseSettingsFile: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 09:59:00,999 ERROR: ParseSettingsFile: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 09:59:02,942 ERROR: ParseSettingsFile: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 09:59:04,013 ERROR: ParseSettingsFile: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 09:59:04,896 ERROR: ParseSettingsFile: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 09:59:06,918 ERROR: ParseSettingsFile: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 09:59:08,962 ERROR: ParseSettingsFile: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 09:59:10,904 ERROR: ParseSettingsFile: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 09:59:12,924 ERROR: ParseSettingsFile: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 09:59:14,922 ERROR: ParseSettingsFile: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 09:59:16,929 ERROR: ParseSettingsFile: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 09:59:19,311 ERROR: ParseSettingsFile: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 09:59:21,006 ERROR: ParseSettingsFile: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 09:59:39,588 ERROR: ParseSettingsFile: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 10:00:02,190 ERROR: ParseSettingsFile: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 10:00:13,336 ERROR: ParseSettingsFile: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 10:01:02,259 ERROR: ParseSettingsFile: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 10:04:21,750 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 10:04:21,750 ERROR: ParseSettingsFile: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 10:09:03,501 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 10:09:03,502 ERROR: ParseSettingsFile: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 10:15:53,891 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/refresh.lock
+2025-09-08 10:15:54,039 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 10:15:54,040 ERROR: ParseSettingsFile: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 10:15:54,041 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/refresh.lock
+2025-09-08 10:15:54,041 ERROR: ForecastLoader: No coordinates found.
+2025-09-08 10:15:54,111 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 10:15:54,111 ERROR: ParseSettingsFile: Settings file requires coordinates. /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/clear_sky_settings.json
+2025-09-08 11:04:29,722 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/refresh.lock
+2025-09-08 11:04:29,884 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/refresh.lock
+2025-09-08 11:04:31,703 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/forecast_results.json
+2025-09-08 11:04:33,690 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/forecast_results.json
+2025-09-08 11:04:35,711 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/forecast_results.json
+2025-09-08 11:04:37,673 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/forecast_results.json
+2025-09-08 11:04:39,702 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/forecast_results.json
+2025-09-08 11:04:41,725 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/forecast_results.json
+2025-09-08 11:04:43,696 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/forecast_results.json
+2025-09-08 11:04:45,699 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/forecast_results.json
+2025-09-08 11:08:01,557 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/refresh.lock
+2025-09-08 11:08:01,840 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/refresh.lock
+2025-09-08 11:08:03,563 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/forecast_results.json
+2025-09-08 11:08:05,543 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/forecast_results.json
+2025-09-08 11:08:07,548 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/forecast_results.json
+2025-09-08 11:08:09,547 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/forecast_results.json
+2025-09-08 11:08:11,553 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/forecast_results.json
+2025-09-08 11:08:13,543 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/forecast_results.json
+2025-09-08 11:08:15,545 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/forecast_results.json
+2025-09-08 12:21:50,330 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/refresh.lock
+2025-09-08 12:21:50,473 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/refresh.lock
+2025-09-08 12:21:52,351 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/forecast_results.json
+2025-09-08 12:21:54,469 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/forecast_results.json
+2025-09-08 12:21:56,341 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/forecast_results.json
+2025-09-08 12:21:58,527 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/forecast_results.json
+2025-09-08 12:22:00,458 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/forecast_results.json
+2025-09-08 12:22:02,361 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/forecast_results.json
+2025-09-08 12:22:04,351 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/forecast_results.json
+2025-09-08 12:22:06,382 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/forecast_results.json
+2025-09-08 12:22:08,432 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/forecast_results.json
+2025-09-08 12:23:36,417 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/forecast_results.json
+2025-09-08 12:23:36,417 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/refresh.lock
+2025-09-08 12:23:36,576 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/refresh.lock
+2025-09-08 12:23:50,369 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/forecast_results.json
+2025-09-08 12:23:50,369 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/refresh.lock
+2025-09-08 12:23:50,645 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/refresh.lock
+2025-09-08 12:23:54,698 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/forecast_results.json
+2025-09-08 12:24:04,469 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/forecast_results.json
+2025-09-08 12:24:04,469 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/refresh.lock
+2025-09-08 12:24:04,746 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/refresh.lock
+2025-09-08 12:24:29,180 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/forecast_results.json
+2025-09-08 12:32:02,415 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/refresh.lock
+2025-09-08 12:32:02,564 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/refresh.lock
+2025-09-08 12:33:17,313 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/refresh.lock
+2025-09-08 12:33:17,482 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/refresh.lock
+2025-09-08 12:33:38,058 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/refresh.lock
+2025-09-08 12:33:38,230 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/refresh.lock
+2025-09-08 12:43:52,016 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/refresh.lock
+2025-09-08 12:43:52,170 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/refresh.lock
+2025-09-08 12:45:00,024 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/refresh.lock
+2025-09-08 12:45:00,166 ERROR: Error reading JSON file: /Volumes/EXTERNALHD/SwiftBarPlugins/ClearSkyAlerter/refresh.lock

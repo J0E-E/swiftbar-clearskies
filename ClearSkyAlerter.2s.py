@@ -28,9 +28,11 @@ def load_config():
     config = dict(DEFAULTS)
     resolved_settings = resolve_path_relative_to_plugin(SETTINGS_FILE, DEFAULTS["CLEAR_SKY_SETTINGS_FILE"])
     config["_settings_file_resolved"] = resolved_settings
+    if get_state() == SETTINGS_ERROR:
+        return config
     settings, coordinates = parse_settings_file(SETTINGS_FILE)
     if not settings or not coordinates:
-        update_state(LOADING_ERROR)
+        update_state(SETTINGS_ERROR)
     try:
         config.update(settings)
         config[COORDINATES] = coordinates
@@ -68,23 +70,28 @@ def check_state():
             data = read_json(RESULTS_PATH)
             if data:
                 render_from_results(data)
+                if not have_recent_forecast(CONFIG.get("CLEAR_SKY_REFRESH_INTERVAL_HRS")):
+                    spawn_forecast_worker(get_plugin_path())
             else:
                 print(f"{CS_LOADING_PREFIX}: Missing or Invalid Data. | {CS_ERROR_COLOR}")
+            print("---")
             render_admin_section()
             sys.exit(0)
         case state if state in CS_ERROR_STATES:
             print(f"{CS_DEFAULT_PREFIX}: {state} | {CS_ERROR_COLOR}")
+            print("---")
+            render_admin_section()
             sys.exit(0)
         case state if state in CS_LOADING_STATES:
             print(f"{CS_LOADING_PREFIX}: {get_state_message()}... | {CS_LOADING_COLOR}")
             print("---")
-            if not have_recent_forecast(CONFIG.get("CLEAR_SKY_REFRESH_INTERVAL_HRS")):
-                if state is not LOADING_FORECAST:
-                    spawn_forecast_worker(get_plugin_path())
             render_admin_section()
             sys.exit(0)
-        case None:
-            return
+        case _:
+            print(f"{CS_LOADING_PREFIX}: Invalid State. Reinstall| {CS_ERROR_COLOR}")
+            print("---")
+            render_admin_section()
+            sys.exit(0)
 
 
 def have_settings_changed():

@@ -1,5 +1,8 @@
 import datetime, json, os
 
+from ClearSkyAlerter.src.logger import logger
+
+
 def write_json(path: str, obj: dict) -> None:
     """
         Write json to file.
@@ -21,4 +24,5 @@ def read_json(path: str) -> dict | None:
         with open(path, "r", encoding="utf-8") as f:
             return json.load(f)
     except Exception:
+        logger.error(f"Error reading JSON file: {path}")
         return {}

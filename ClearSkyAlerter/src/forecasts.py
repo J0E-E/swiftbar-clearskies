@@ -33,23 +33,8 @@ def is_proc_alive(pid):
     except Exception:
         return False
 
-def load_forecasts():
-    # load forecasts
-    data = read_json(FORECAST_RESULTS_PATH)
-    if data and data.get("date") == datetime.date.today().isoformat():
-        # return render_from_results(data)
-        return
-    # Start background worker (only once/day heavy task)
-    # Guard with lock so we don't double-start
-    lock = lock_read()
-    pid = lock.get("pid")
-    if not (pid and is_proc_alive(pid)):
-        update_state(LOADING, "Starting daily refresh…")
-        spawn_forecast_worker()
-    return
-
 def have_recent_forecast(refresh_interval):
-    data = read_json(FORECAST_RESULTS_PATH)
+    data = read_json(RESULTS_PATH)
     if not data or "date" not in data:
         return False
     try:
@@ -58,7 +43,7 @@ def have_recent_forecast(refresh_interval):
         return False
     time_now = datetime.datetime.now()
     age_of_data = time_now - last_update
-    return age_of_data <= timedelta(hours=refresh_interval)
+    return age_of_data.seconds / 60 / 60 <= int(refresh_interval)
 
 
 def spawn_forecast_worker(plugin_path):

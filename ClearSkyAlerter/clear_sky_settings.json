@@ -2,22 +2,23 @@
   "CLEAR_SKY_COORDINATES": [
     {
       "lat": "28.01",
-      "lon": "-82.74",
+      "lon": "-82.75",
       "label": "Home"
     },
     {
       "lat": "28.3448°N",
       "lon": "82.1211°W",
-      "label": "Withlacoochee River Park"
+      "label": "WRP"
     },
     {
       "lat": "27.50",
       "lon": "-81.00",
-      "label": "Kissimmee Prairie Preserve"
+      "label": "KPP"
     }
   ],
   "CLEAR_SKY_SETTINGS": {
     "CLEAR_SKY_MIN_CONSECUTIVE_HOURS": "1",
-    "CLEAR_SKY_SHOW_NOTIFICATIONS": "1"
+    "CLEAR_SKY_SHOW_NOTIFICATIONS": "1",
+    "CLEAR_SKY_REFRESH_INTERVAL_HRS": "12"
   }
 }
